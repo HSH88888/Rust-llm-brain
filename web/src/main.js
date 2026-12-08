@@ -863,10 +863,18 @@ function sayNow() {
 }
 $("sayBtn").onclick = sayNow;
 $("sayText").addEventListener("keydown", (e) => { if (e.key === "Enter") sayNow(); });
+// 카메라 구멍 비키기: 앱이 알려 준 여백만큼 글자·버튼을 안쪽으로(그림은 그대로 끝까지)
+window.applyCut = () => {
+  let v = [0, 0, 0, 0];
+  try { if (window.Brain && window.Brain.cutout) v = String(window.Brain.cutout()).split(",").map((x) => parseInt(x, 10) || 0); } catch (e) {}
+  const st = document.documentElement.style;
+  ["l", "t", "r", "b"].forEach((k, i) => st.setProperty("--cut-" + k, v[i] + "px"));
+};
+window.applyCut();
 // ---- 전체 화면(앱: 시스템 줄까지 숨김 / 미리보기: 브라우저 전체 화면). 고른 상태를 기억한다 ----
 function fullOn() { try { return window.Brain && window.Brain.isFullscreen ? window.Brain.isFullscreen() : !!document.fullscreenElement; } catch (e) { return false; } }
 function setFull(on) {
-  if (window.Brain && window.Brain.setFullscreen) window.Brain.setFullscreen(on);
+  if (window.Brain && window.Brain.setFullscreen) { window.Brain.setFullscreen(on); setTimeout(window.applyCut, 400); }
   else if (on && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
   else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   try { localStorage.setItem("rb-full", on ? "1" : "0"); } catch (e) {}

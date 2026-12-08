@@ -27,6 +27,8 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     /** 전체 화면(상태 표시줄·버튼줄까지 숨김) 중인가 */
     private volatile boolean fullscreen = false;
+    /** 전체 화면에서 글자·버튼이 비켜야 할 카메라 구멍 여백(CSS 픽셀): 왼·위·오른·아래 */
+    private volatile String cut = "0,0,0,0";
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -41,7 +43,12 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setDomStorageEnabled(true);
         s.setTextZoom(100);
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                view.evaluateJavascript("window.applyCut && window.applyCut()", null);
+            }
+        });
         web.addJavascriptInterface(new Bridge(), "Brain");
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         // 최신 안드로이드는 화면을 시스템 줄(상태 표시줄·아래 버튼줄) 밑까지 그린다.
@@ -53,11 +60,14 @@ public class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int l, t, r, b;
             if (fullscreen) {
-                // 전체 화면: 화면 끝까지 쓰고, 키보드가 올라올 때만 그만큼 띄운다
+                // 전체 화면: 그림은 화면 끝(카메라 구멍 옆)까지, 키보드가 올라올 때만 그만큼 띄운다.
+                // 글자·버튼은 화면(HTML) 쪽에서 카메라 구멍만큼 비킨다.
                 int ime = Build.VERSION.SDK_INT >= 30 ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
                 v.setPadding(0, 0, 0, ime);
+                setCut(insets);
                 return insets;
             }
+            setCut(null);
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(
                         WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -93,6 +103,23 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+    }
+
+    /** 카메라 구멍 여백을 화면(HTML)에 알린다. null 이면 0(틀이 이미 비켜 있음). */
+    private void setCut(WindowInsets insets) {
+        int l = 0, t = 0, r = 0, b = 0;
+        if (insets != null && Build.VERSION.SDK_INT >= 28) {
+            android.view.DisplayCutout c = insets.getDisplayCutout();
+            if (c != null) {
+                l = c.getSafeInsetLeft(); t = c.getSafeInsetTop(); r = c.getSafeInsetRight(); b = c.getSafeInsetBottom();
+            }
+        }
+        float d = getResources().getDisplayMetrics().density;
+        String next = Math.round(l / d) + "," + Math.round(t / d) + "," + Math.round(r / d) + "," + Math.round(b / d);
+        if (!next.equals(cut)) {
+            cut = next;
+            if (web != null) web.post(() -> web.evaluateJavascript("window.applyCut && window.applyCut()", null));
         }
     }
 
@@ -181,6 +208,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setFullscreen(boolean on) {
             runOnUiThread(() -> applyFullscreen(on));
+        }
+
+        /** 카메라 구멍 여백 "왼,위,오른,아래"(CSS 픽셀) — 전체 화면일 때만 0 이 아니다 */
+        @JavascriptInterface
+        public String cutout() {
+            return cut;
         }
 
         @JavascriptInterface

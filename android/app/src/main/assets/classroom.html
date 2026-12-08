@@ -13,10 +13,10 @@
   html, body { margin: 0; background: var(--paper); color: var(--ink);
     font-family: -apple-system, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; }
   header { position: sticky; top: 0; z-index: 5; background: var(--ink); color: #fff;
-    padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+    padding: calc(10px + var(--cut-t, 0px)) calc(14px + var(--cut-r, 0px)) 10px calc(14px + var(--cut-l, 0px)); display: flex; align-items: center; gap: 10px; }
   header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: -0.2px; }
   header .tick { margin-left: auto; font-size: 12px; opacity: .75; font-variant-numeric: tabular-nums; }
-  main { max-width: 760px; margin: 0 auto; padding: 10px 10px 90px; }
+  main { max-width: 760px; margin: 0 auto; padding: 10px calc(10px + var(--cut-r, 0px)) calc(90px + var(--cut-b, 0px)) calc(10px + var(--cut-l, 0px)); }
   #stage { width: 100%; display: block; border-radius: 14px; background: #EADFCB; touch-action: manipulation; }
   .controls { display: flex; gap: 8px; margin: 10px 0 6px; flex-wrap: wrap; }
   button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
@@ -421,9 +421,16 @@
     $("sheet").classList.add("open"); $("scrim").classList.add("open");
   }
   function closeSheet() { sel = -1; $("sheet").classList.remove("open"); $("scrim").classList.remove("open"); }
+  // 카메라 구멍 비키기(전체 화면일 때 앱이 여백을 알려 준다)
+  window.applyCut = () => {
+    let v = [0, 0, 0, 0];
+    try { if (window.Brain && window.Brain.cutout) v = String(window.Brain.cutout()).split(",").map((x) => parseInt(x, 10) || 0); } catch (e) {}
+    ["l", "t", "r", "b"].forEach((k, i) => document.documentElement.style.setProperty("--cut-" + k, v[i] + "px"));
+  };
+  window.applyCut();
   // 전체 화면: 3D 화면과 같은 설정을 함께 쓴다
   function setFull(on) {
-    try { if (window.Brain && window.Brain.setFullscreen) window.Brain.setFullscreen(on); localStorage.setItem("rb-full", on ? "1" : "0"); } catch (e) {}
+    try { if (window.Brain && window.Brain.setFullscreen) { window.Brain.setFullscreen(on); setTimeout(window.applyCut, 400); } localStorage.setItem("rb-full", on ? "1" : "0"); } catch (e) {}
     $("full").classList.toggle("on", on);
   }
   $("full").onclick = () => { let on = false; try { on = window.Brain && window.Brain.isFullscreen && window.Brain.isFullscreen(); } catch (e) {} setFull(!on); };
