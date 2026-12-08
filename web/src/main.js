@@ -884,28 +884,43 @@ function tick(dt) {
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (playing) tick(dt);
-  if (follow) {
+  if (follow) followCam();
+  if (camTween) { camera.position.lerp(camTween.pos, 0.07); controls.target.lerp(camTween.tgt, 0.07); if (camera.position.distanceTo(camTween.pos) < 0.05) camTween = null; }
+  controls.update();
+  // 카메라 바로 앞 로봇의 이름표는 숨긴다(화면을 가리지 않게)
+  for (const r of robots) r.label.visible = camera.position.distanceTo(r.root.position) > 3.2;
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+function followCam(snap) {
+  {
     const p = follow.root.position, sc = follow.president ? 1.38 : 1;
     const head = new THREE.Vector3(p.x, p.y + 1.15 * sc, p.z);
     const front = new THREE.Vector3(Math.sin(follow.heading), 0, Math.cos(follow.heading));
-    // 짝과 마주 보고 있으면 짝 머리에 가리지 않게 옆으로 더 비켜 선다
-    const side = follow.partner && follow.partner !== "party" ? 1.9 : 0.8, dist = follow.partner && follow.partner !== "party" ? 1.9 : 2.5;
-    const camWant = head.clone().addScaledVector(front, dist * sc).add(new THREE.Vector3(front.z * side, 0.6, -front.x * side));
+    // 둘러선 친구들 머리 위로, 얼굴을 살짝 내려다보는 자리(짝과 마주 보면 옆으로 더 비켜 선다)
+    const paired = follow.partner && follow.partner !== "party";
+    let camWant;
+    if (paired) {
+      // 짝과 마주 보는 중: 둘을 옆에서 비스듬히 — 두 얼굴이 다 보이게, 둘 사이를 바라본다
+      const q = follow.partner.root.position;
+      head.set((p.x + q.x) / 2, p.y + 1.1, (p.z + q.z) / 2);
+      const right = new THREE.Vector3(front.z, 0, -front.x);
+      camWant = head.clone().addScaledVector(right, 2.1).addScaledVector(front, 0.2).add(new THREE.Vector3(0, 2.5, 0));
+    } else {
+      camWant = head.clone().addScaledVector(front, 2.9 * sc).add(new THREE.Vector3(front.z * 0.5, 1.75 * sc, -front.x * 0.5));
+    }
+    if (snap) { camera.position.copy(camWant); controls.target.copy(head); return; }
     if (!userDragging) camera.position.lerp(camWant, followSnap > 0 ? 0.25 : 0.08);
     followSnap = Math.max(0, followSnap - 1);
     controls.target.lerp(head, 0.1);
     if (Math.random() < 0.04) showCard(follow);
   }
-  if (camTween) { camera.position.lerp(camTween.pos, 0.07); controls.target.lerp(camTween.tgt, 0.07); if (camera.position.distanceTo(camTween.pos) < 0.05) camTween = null; }
-  controls.update();
-  renderer.render(scene, camera);
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // 화면 확인용(헤드리스 브라우저): 시간을 빨리 감고 카메라를 옮긴다
 window.__ff = (sec) => { for (let i = 0; i < sec * 30; i++) tick(1 / 30); };
 window.__cam = (px, py, pz, tx, ty, tz) => { camTween = null; follow = null; camera.position.set(px, py, pz); controls.target.set(tx, ty, tz); controls.update(); };
-window.__follow = (name) => { follow = [...robots, pres].find((r) => r.name === name) || null; followSnap = 30; if (follow) showCard(follow); };
+window.__follow = (name, snap) => { follow = [...robots, pres].find((r) => r.name === name) || null; followSnap = 30; if (follow) { showCard(follow); if (snap) { camTween = null; followCam(true); controls.update(); } } };
 window.__state = () => ({ phase, tick: ev ? ev.tick : 0, acts: robots.map((r) => r.action), free: robots.map((r) => r.freeDo) });
 window.__setStage = (k) => { setStage(k); resetPositions(); startRoam(); };
