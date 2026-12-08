@@ -35,6 +35,8 @@
   .bars .bar { display: grid; grid-template-columns: 3.2em 1fr; align-items: center; font-size: 12px; gap: 6px; }
   .bars i { height: 7px; border-radius: 4px; background: #EFE8DB; overflow: hidden; display: block; } .bars b { display: block; height: 100%; border-radius: 4px; }
   #ticker { font-variant-numeric: tabular-nums; }
+  .bottom .t { margin-left: 4px; }
+  @media (max-width: 470px) { .bottom .t { display: none; } .bottom button, .bottom .btn { padding: 10px 12px; } }
 </style></head>
 <body>
 <canvas id="c"></canvas>
@@ -45,9 +47,9 @@
 <div id="card"></div>
 <div id="sayRow"><input id="sayText" maxlength="200" placeholder="학생들에게 할 말을 적어 보세요" enterkeyhint="send"><button id="sayBtn">말하기</button></div>
 <div class="bottom">
-  <button data-stage="lounge">🛋 교실</button><button data-stage="yard">🌳 운동장</button>
-  <button id="play">⏸</button><button id="cam">🎥</button><button id="mic" title="내가 대통령 대신 말하기">🎤 말하기</button>
-  <a class="btn" href="classroom.html">2D</a>
+  <button data-stage="lounge">🛋<span class="t"> 교실</span></button><button data-stage="yard">🌳<span class="t"> 운동장</span></button>
+  <button id="play">⏸</button><button id="cam" title="전체 보기">🎥</button><button id="mic" title="내가 대통령 대신 말하기">🎤<span class="t"> 말하기</span></button>
+  <button id="full" title="전체 화면">⛶</button><a class="btn" href="classroom.html">2D</a>
 </div>
 <!--DEMO-->
 <script>/*APP*/</script>

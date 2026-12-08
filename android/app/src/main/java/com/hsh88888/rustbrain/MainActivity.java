@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.FrameLayout;
@@ -23,6 +24,9 @@ public class MainActivity extends Activity {
     private long handle;
     private WebView web;
     private final Object lock = new Object();
+    private FrameLayout root;
+    /** 전체 화면(상태 표시줄·버튼줄까지 숨김) 중인가 */
+    private volatile boolean fullscreen = false;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -42,12 +46,18 @@ public class MainActivity extends Activity {
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         // 최신 안드로이드는 화면을 시스템 줄(상태 표시줄·아래 버튼줄) 밑까지 그린다.
         // 그래서 WebView 를 틀(FrameLayout)에 넣고, 시스템 줄·키보드만큼 안쪽으로 띄운다.
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#1F2A44"));
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int l, t, r, b;
+            if (fullscreen) {
+                // 전체 화면: 화면 끝까지 쓰고, 키보드가 올라올 때만 그만큼 띄운다
+                int ime = Build.VERSION.SDK_INT >= 30 ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
+                v.setPadding(0, 0, 0, ime);
+                return insets;
+            }
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(
                         WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -69,6 +79,14 @@ public class MainActivity extends Activity {
                         | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
             }
         }
+        // 전체 화면일 때는 카메라 구멍 옆까지 그린다
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
         root.requestApplyInsets();
         web.loadUrl("file:///android_asset/classroom3d.html");
         // Android 13+ (targetSdk 36 은 예측형 뒤로 가기라 onBackPressed 가 불리지 않는다)
@@ -76,6 +94,37 @@ public class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
+    }
+
+    /** 전체 화면 켜고 끄기 — 켜면 상태 표시줄·버튼줄을 숨긴다(아래 끝을 쓸어 올리면 잠깐 나타남). */
+    @SuppressWarnings("deprecation")
+    private void applyFullscreen(boolean on) {
+        fullscreen = on;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                if (on) {
+                    c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    c.hide(WindowInsets.Type.systemBars());
+                } else {
+                    c.show(WindowInsets.Type.systemBars());
+                }
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(on
+                    ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    : 0);
+        }
+        if (root != null) root.requestApplyInsets();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // 다른 앱에 다녀오면 시스템 줄이 다시 나타날 수 있어 한 번 더 숨긴다
+        if (hasFocus && fullscreen) applyFullscreen(true);
     }
 
     /** 학생 창이 열려 있으면 닫고, 아니면 앱을 닫는다. */
@@ -126,6 +175,17 @@ public class MainActivity extends Activity {
             synchronized (lock) {
                 return handle == 0 ? "{\"error\":\"closed\"}" : NativeBrain.nativeStep(handle);
             }
+        }
+
+        /** 화면의 ⛶ 버튼: 전체 화면 켜고 끄기 */
+        @JavascriptInterface
+        public void setFullscreen(boolean on) {
+            runOnUiThread(() -> applyFullscreen(on));
+        }
+
+        @JavascriptInterface
+        public boolean isFullscreen() {
+            return fullscreen;
         }
 
         @JavascriptInterface

@@ -82,6 +82,7 @@
     </div>
     <button id="mic">🎤 내가 대통령</button>
     <button onclick="location.href='classroom3d.html'">🧊 3D</button>
+    <button id="full" title="전체 화면">⛶</button>
   </div>
   <div id="sayRow">
     <input id="sayText" maxlength="200" placeholder="학생들에게 할 말을 적어 보세요" enterkeyhint="send">
@@ -420,6 +421,13 @@
     $("sheet").classList.add("open"); $("scrim").classList.add("open");
   }
   function closeSheet() { sel = -1; $("sheet").classList.remove("open"); $("scrim").classList.remove("open"); }
+  // 전체 화면: 3D 화면과 같은 설정을 함께 쓴다
+  function setFull(on) {
+    try { if (window.Brain && window.Brain.setFullscreen) window.Brain.setFullscreen(on); localStorage.setItem("rb-full", on ? "1" : "0"); } catch (e) {}
+    $("full").classList.toggle("on", on);
+  }
+  $("full").onclick = () => { let on = false; try { on = window.Brain && window.Brain.isFullscreen && window.Brain.isFullscreen(); } catch (e) {} setFull(!on); };
+  try { if (localStorage.getItem("rb-full") === "1") setFull(true); } catch (e) {}
   window.onBack = () => { if (sel >= 0) { closeSheet(); return true; } return false; };
 
   // ---------- 진행 ----------

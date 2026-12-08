@@ -863,6 +863,17 @@ function sayNow() {
 }
 $("sayBtn").onclick = sayNow;
 $("sayText").addEventListener("keydown", (e) => { if (e.key === "Enter") sayNow(); });
+// ---- 전체 화면(앱: 시스템 줄까지 숨김 / 미리보기: 브라우저 전체 화면). 고른 상태를 기억한다 ----
+function fullOn() { try { return window.Brain && window.Brain.isFullscreen ? window.Brain.isFullscreen() : !!document.fullscreenElement; } catch (e) { return false; } }
+function setFull(on) {
+  if (window.Brain && window.Brain.setFullscreen) window.Brain.setFullscreen(on);
+  else if (on && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  try { localStorage.setItem("rb-full", on ? "1" : "0"); } catch (e) {}
+  $("full").classList.toggle("on", on);
+}
+$("full").onclick = () => setFull(!fullOn());
+try { if (localStorage.getItem("rb-full") === "1" && window.Brain && window.Brain.setFullscreen) setFull(true); } catch (e) {}
 window.onBack = () => { if (card.classList.contains("open")) { follow = null; card.classList.remove("open"); return true; } if ($("sayRow").classList.contains("open")) { $("mic").click(); return true; } return false; };
 window.pauseClass = () => { playing = false; $("play").textContent = "▶"; };
 
