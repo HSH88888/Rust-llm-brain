@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>러스트 브레인 교실</title>
+<style>
+  :root {
+    --paper: #F4EFE6; --ink: #1F2A44; --muted: #6B6F7B; --board: #2F6B4F; --gold: #E0A526;
+    --card: #FFFDF8; --line: #E2DACB; --chalk: #F2F0E6; --pink: #D9577E;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--paper); color: var(--ink);
+    font-family: -apple-system, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--ink); color: #fff;
+    padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: -0.2px; }
+  header .tick { margin-left: auto; font-size: 12px; opacity: .75; font-variant-numeric: tabular-nums; }
+  main { max-width: 760px; margin: 0 auto; padding: 10px 10px 90px; }
+  #stage { width: 100%; display: block; border-radius: 14px; background: #EADFCB; touch-action: manipulation; }
+  .controls { display: flex; gap: 8px; margin: 10px 0 6px; flex-wrap: wrap; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 10px; padding: 9px 12px; font-size: 14px; }
+  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); min-width: 92px; }
+  button.on { background: var(--gold); border-color: var(--gold); color: var(--ink); font-weight: 700; }
+  .speed { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .speed button { border: 0; border-radius: 0; padding: 9px 10px; }
+  #sayRow { display: none; gap: 8px; margin: 6px 0; }
+  #sayRow.open { display: flex; }
+  #sayText { flex: 1; font: inherit; font-size: 15px; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: #fff; min-width: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-top: 10px; }
+  .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .speech { font-size: 17px; line-height: 1.7; }
+  .speech .w { padding: 1px 2px; border-radius: 5px; }
+  .speech .w.read { background: rgba(224,165,38,var(--a)); box-shadow: inset 0 -2px 0 var(--gold); font-weight: 700; }
+  .speech .w.skip { color: #9A9CA4; }
+  .reason { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .row { display: flex; gap: 10px; }
+  .row > .card { flex: 1; margin-top: 10px; }
+  .big { font-size: 18px; font-weight: 700; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px;
+    font-size: 12px; background: #F0EADF; margin: 2px 4px 2px 0; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  #log { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; font-size: 13px; }
+  #log li { padding: 7px 0; border-bottom: 1px dashed var(--line); line-height: 1.45; }
+  #log li:last-child { border-bottom: 0; }
+  #log .t { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
+  .hint { font-size: 12px; color: var(--muted); text-align: center; margin: 8px 0 0; }
+  /* 학생 자세히 보기 */
+  #sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--card);
+    border-top-left-radius: 18px; border-top-right-radius: 18px; box-shadow: 0 -8px 30px rgba(31,42,68,.18);
+    transform: translateY(105%); visibility: hidden; transition: transform .25s ease, visibility 0s linear .25s;
+    padding: 14px 16px 22px; max-height: 78vh; overflow: auto; }
+  #sheet.open { transform: translateY(0); visibility: visible; transition: transform .25s ease; }
+  #sheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 10px; }
+  .bar { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 4px 0; }
+  .bar .n { width: 46px; }
+  .bar .track { flex: 1; height: 8px; border-radius: 4px; background: #EFE8DB; overflow: hidden; }
+  .bar .fill { display: block; height: 100%; border-radius: 4px; }
+  .bar .v { width: 40px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .vs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .vs > div { background: #F6F1E7; border-radius: 10px; padding: 8px 10px; }
+  #scrim { position: fixed; inset: 0; background: rgba(31,42,68,.25); z-index: 9; display: none; }
+  #scrim.open { display: block; }
+  #err { display: none; color: #9b2c2c; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏫 러스트 브레인 교실</h1>
+  <span class="tick" id="tick">준비 중</span>
+</header>
+<main>
+  <canvas id="stage" width="760" height="700"></canvas>
+
+  <div class="controls">
+    <button class="primary" id="play">▶ 수업 시작</button>
+    <div class="speed" id="speed">
+      <button data-s="0.5">느리게</button><button data-s="1" class="on">보통</button><button data-s="2">빠르게</button>
+    </div>
+    <button id="mic">🎤 내가 대통령</button>
+  </div>
+  <div id="sayRow">
+    <input id="sayText" maxlength="200" placeholder="학생들에게 할 말을 적어 보세요" enterkeyhint="send">
+    <button class="primary" id="sayBtn">말하기</button>
+  </div>
+  <div id="err"></div>
+
+  <div class="card">
+    <div class="label" id="who">🎩 대통령</div>
+    <div class="speech" id="speech">▶ 를 누르면 대통령이 학생들에게 말을 걸어요.</div>
+    <div class="reason" id="reason"></div>
+  </div>
+
+  <div class="row">
+    <div class="card">
+      <div class="label">옛 뇌라면 (15명 모두 똑같이)</div>
+      <div class="big" id="oldState">–</div>
+      <div class="sub">성격 없음 · 656→64→120</div>
+    </div>
+    <div class="card">
+      <div class="label">새 뇌 (학생마다 다르게)</div>
+      <div class="big" id="newSummary">–</div>
+      <div class="sub" id="newSub">n-gram 표 · Sparse Attention · MoE</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">이번 말에서 생긴 일</div>
+    <div id="happen" style="font-size:14px;line-height:1.6">아직 없어요.</div>
+  </div>
+
+  <div class="card">
+    <div class="label">수업 기록</div>
+    <ul id="log"></ul>
+  </div>
+  <p class="hint">학생을 누르면 그 학생의 뇌 안을 볼 수 있어요 · 판단은 모두 폰 안의 러스트 뇌가 해요</p>
+</main>
+
+<div id="scrim"></div>
+<section id="sheet" aria-live="polite"><div class="grab"></div><div id="sheetBody"></div></section>
+
+<script>
+(function () {
+  "use strict";
+  const STYLE_COLORS = ["#D9577E", "#E0A526", "#3E8FD6", "#8C6BC8", "#5BA88A", "#5C6577"];
+  const $ = (id) => document.getElementById(id);
+  const cv = $("stage"), ctx = cv.getContext("2d");
+  let roster = null, ev = null, playing = false, speed = 1, timer = null, sel = -1, popAt = 0;
+  const log = [];
+
+  // ---------- 브리지(폰: 러스트 뇌 / PC 미리보기: 데모 기록) ----------
+  let mock = null;
+  function bridge() {
+    if (window.Brain && window.Brain.step) return window.Brain;
+    if (mock) return mock;
+    if (window.DEMO) {
+      let i = 0;
+      return (mock = {
+        roster: () => JSON.stringify(window.DEMO.roster),
+        step: () => JSON.stringify(window.DEMO.events[(i++) % window.DEMO.events.length]),
+        say: () => JSON.stringify(window.DEMO.events[(i++) % window.DEMO.events.length]),
+      });
+    }
+    return null;
+  }
+  function call(fn, arg) {
+    const b = bridge();
+    if (!b) { showErr("러스트 뇌에 연결하지 못했어요."); return null; }
+    try {
+      const j = JSON.parse(arg === undefined ? b[fn]() : b[fn](arg));
+      if (j.error) { showErr(j.error); return null; }
+      return j;
+    } catch (e) { showErr("응답을 읽지 못했어요: " + e.message); return null; }
+  }
+  function showErr(m) { const e = $("err"); e.textContent = m; e.style.display = "block"; }
+
+  // ---------- 자리 배치 ----------
+  let W = 760, H = 700;
+  function seats() {
+    const cols = 5, rows = 3;
+    const top = H * 0.40, bottom = H * 0.97;
+    const base = Math.min(1.15, W / 440, (bottom - top) / rows / 100);
+    const out = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = W * (0.06 + 0.88 * (c + 0.5) / cols);
+        const y = top + (bottom - top) * (r + 0.40) / rows;
+        out.push({ x, y, s: base * (0.92 + r * 0.06) });
+      }
+    }
+    return out;
+  }
+  function resize() {
+    const w = Math.min(cv.parentElement.clientWidth, 760);
+    const h = Math.round(w * (w < 480 ? 1.32 : 0.95));
+    const dpr = window.devicePixelRatio || 1;
+    cv.style.height = h + "px";
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    W = w; H = h;
+  }
+
+  // ---------- 얼굴 ----------
+  function faceType(e) {
+    if ([0, 4, 5, 6, 7, 20, 1].includes(e)) return "happy";
+    if ([2, 3].includes(e)) return "love";
+    if (e === 8) return "wink";
+    if ([9, 19].includes(e)) return "curious";
+    if (e === 10) return "focus";
+    if (e === 11) return "calm";
+    if ([12, 13].includes(e)) return "sleepy";
+    if (e === 14) return "blank";
+    if (e === 15) return "hungry";
+    if (e === 16) return "shy";
+    if ([17, 18].includes(e)) return "surprise";
+    if (e === 21) return "comfort";
+    if ([22, 23].includes(e)) return "sad";
+    if (e === 27) return "wary";
+    if (e === 29) return "tired";
+    return "cross"; // 24 삐짐 25 억울 26 질투 28 투덜
+  }
+  function rr(x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function heart(x, y, s) {
+    ctx.beginPath(); ctx.moveTo(x, y + s * 0.35);
+    ctx.bezierCurveTo(x - s, y - s * 0.4, x - s * 0.4, y - s, x, y - s * 0.35);
+    ctx.bezierCurveTo(x + s * 0.4, y - s, x + s, y - s * 0.4, x, y + s * 0.35); ctx.fill();
+  }
+  function drawFace(cx, cy, s, type, t) {
+    const ink = "#1F2A44";
+    ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = 2.4 * s; ctx.lineCap = "round";
+    const ex = 9 * s, ey = cy - 3 * s, er = 3.4 * s;
+    const eye = (dx, kind) => {
+      const x = cx + dx;
+      ctx.beginPath();
+      if (kind === "dot") { ctx.arc(x, ey, er, 0, 7); ctx.fill(); }
+      else if (kind === "arc") { ctx.arc(x, ey + 2 * s, er * 1.3, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }
+      else if (kind === "line") { ctx.moveTo(x - er, ey); ctx.lineTo(x + er, ey); ctx.stroke(); }
+      else if (kind === "big") { ctx.arc(x, ey, er * 1.45, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(x, ey, er * 0.6, 0, 7); ctx.fill(); }
+      else if (kind === "heart") { ctx.fillStyle = "#D9577E"; heart(x, ey, er * 1.5); ctx.fillStyle = ink; }
+      else if (kind === "down") { ctx.arc(x, ey - 1 * s, er * 1.2, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke(); }
+      else if (kind === "x") { ctx.moveTo(x - er, ey - er); ctx.lineTo(x + er, ey + er); ctx.moveTo(x + er, ey - er); ctx.lineTo(x - er, ey + er); ctx.stroke(); }
+    };
+    const mouth = (kind) => {
+      const my = cy + 9 * s;
+      ctx.beginPath();
+      if (kind === "smile") { ctx.arc(cx, my - 5 * s, 7 * s, Math.PI * 0.2, Math.PI * 0.8); ctx.stroke(); }
+      else if (kind === "small") { ctx.arc(cx, my - 3 * s, 4 * s, Math.PI * 0.2, Math.PI * 0.8); ctx.stroke(); }
+      else if (kind === "flat") { ctx.moveTo(cx - 5 * s, my); ctx.lineTo(cx + 5 * s, my); ctx.stroke(); }
+      else if (kind === "frown") { ctx.arc(cx, my + 5 * s, 6 * s, Math.PI * 1.2, Math.PI * 1.8); ctx.stroke(); }
+      else if (kind === "o") { ctx.arc(cx, my, 3.6 * s, 0, 7); ctx.stroke(); }
+      else if (kind === "open") { ctx.arc(cx, my - 1 * s, 5 * s, 0, Math.PI); ctx.fill(); }
+      else if (kind === "tongue") { ctx.arc(cx, my - 4 * s, 6 * s, Math.PI * 0.2, Math.PI * 0.8); ctx.stroke();
+        ctx.fillStyle = "#D9577E"; ctx.beginPath(); ctx.arc(cx + 2 * s, my + 2 * s, 2.6 * s, 0, 7); ctx.fill(); ctx.fillStyle = ink; }
+    };
+    const brows = (tilt) => {
+      ctx.beginPath();
+      ctx.moveTo(cx - ex - 4 * s, ey - 7 * s + tilt * s); ctx.lineTo(cx - ex + 4 * s, ey - 7 * s - tilt * s);
+      ctx.moveTo(cx + ex + 4 * s, ey - 7 * s + tilt * s); ctx.lineTo(cx + ex - 4 * s, ey - 7 * s - tilt * s);
+      ctx.stroke();
+    };
+    const blush = () => { ctx.fillStyle = "rgba(217,87,126,.45)"; ctx.beginPath(); ctx.arc(cx - 13 * s, cy + 4 * s, 3.5 * s, 0, 7);
+      ctx.arc(cx + 13 * s, cy + 4 * s, 3.5 * s, 0, 7); ctx.fill(); ctx.fillStyle = ink; };
+    switch (type) {
+      case "happy": eye(-ex, "arc"); eye(ex, "arc"); mouth("smile"); break;
+      case "love": eye(-ex, "heart"); eye(ex, "heart"); mouth("smile"); blush(); break;
+      case "wink": eye(-ex, "dot"); eye(ex, "arc"); mouth("tongue"); break;
+      case "curious": eye(-ex, "dot"); eye(ex, "big"); mouth("small");
+        ctx.font = `700 ${12 * s}px sans-serif`; ctx.fillText("?", cx + 16 * s, cy - 12 * s); break;
+      case "focus": eye(-ex, "line"); eye(ex, "line"); brows(-1.5); mouth("flat"); break;
+      case "calm": eye(-ex, "down"); eye(ex, "down"); mouth("small"); break;
+      case "sleepy": eye(-ex, "line"); eye(ex, "line"); mouth("o");
+        ctx.font = `700 ${10 * s}px sans-serif`; ctx.fillText("z", cx + 15 * s, cy - 12 * s - Math.sin(t / 400) * 2 * s); break;
+      case "blank": eye(-ex, "dot"); eye(ex, "dot"); mouth("flat"); break;
+      case "hungry": eye(-ex, "arc"); eye(ex, "arc"); mouth("open"); break;
+      case "shy": eye(-ex, "down"); eye(ex, "down"); mouth("small"); blush(); break;
+      case "surprise": eye(-ex, "big"); eye(ex, "big"); mouth("o"); break;
+      case "comfort": eye(-ex, "down"); eye(ex, "down"); mouth("small");
+        ctx.fillStyle = "#D9577E"; heart(cx + 16 * s, cy - 12 * s, 3.5 * s); ctx.fillStyle = ink; break;
+      case "sad": eye(-ex, "dot"); eye(ex, "dot"); brows(2); mouth("frown"); break;
+      case "wary": eye(-ex, "line"); eye(ex, "dot"); brows(-2); mouth("flat"); break;
+      case "tired": eye(-ex, "x"); eye(ex, "x"); mouth("frown"); break;
+      default: eye(-ex, "dot"); eye(ex, "dot"); brows(-2.5); mouth("frown");
+    }
+  }
+  function robot(x, y, s, st, opts, t) {
+    const bob = Math.sin(t / 520 + x * 0.05) * 1.6 * s;
+    const pop = opts.pop ? 1 + 0.12 * Math.max(0, 1 - (t - popAt) / 380) : 1;
+    ctx.save(); ctx.translate(x, y + bob); ctx.scale(pop * s, pop * s);
+    // 안테나
+    ctx.strokeStyle = "#5C6577"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -30); ctx.lineTo(0, -40); ctx.stroke();
+    ctx.fillStyle = opts.antenna || "#5C6577"; ctx.beginPath(); ctx.arc(0, -42, 4, 0, 7); ctx.fill();
+    // 몸
+    ctx.fillStyle = opts.body || "#C9CED8"; rr(-18, 18, 36, 20, 8); ctx.fill();
+    // 머리
+    ctx.fillStyle = "#DDE1E8"; rr(-27, -31, 54, 50, 14); ctx.fill();
+    ctx.strokeStyle = opts.ring || "rgba(31,42,68,.18)"; ctx.lineWidth = opts.ring ? 3.5 : 1.5; rr(-27, -31, 54, 50, 14); ctx.stroke();
+    // 얼굴 화면(감정 색)
+    ctx.fillStyle = st ? st.color : "#EEF0F4"; rr(-21, -25, 42, 38, 10); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.35)"; rr(-21, -25, 42, 12, 10); ctx.fill();
+    drawFace(0, -6, 1, st ? faceType(st.e) : "calm", t);
+    if (opts.remembered) { ctx.font = "12px sans-serif"; ctx.fillText("📌", 18, -24); }
+    ctx.restore();
+  }
+  function president(x, y, s, t) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    // 연단
+    ctx.fillStyle = "#7A4E2D"; rr(-62, 34, 124, 46, 8); ctx.fill();
+    ctx.fillStyle = "#8F5D37"; rr(-70, 28, 140, 12, 5); ctx.fill();
+    ctx.fillStyle = "#E0A526"; ctx.beginPath(); ctx.arc(0, 58, 9, 0, 7); ctx.fill();
+    ctx.fillStyle = "#7A4E2D"; ctx.font = "700 10px sans-serif"; ctx.textAlign = "center"; ctx.fillText("★", 0, 62);
+    ctx.restore();
+    // 몸(남색 정장 + 금색 띠)
+    const bob = Math.sin(t / 700) * 1.2 * s;
+    ctx.save(); ctx.translate(x, y - 6 * s + bob); ctx.scale(s * 1.45, s * 1.45);
+    ctx.fillStyle = "#1F2A44"; rr(-24, 14, 48, 30, 10); ctx.fill();
+    ctx.strokeStyle = "#E0A526"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-18, 16); ctx.lineTo(16, 42); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(-5, 14); ctx.lineTo(5, 14); ctx.lineTo(0, 24); ctx.fill();
+    ctx.restore();
+    robot(x, y - 32 * s + bob, s * 1.45, ev ? { color: "#F7E6B5", e: 0 } : null, { antenna: "#E0A526", body: "#1F2A44" }, t);
+  }
+  function chalkText(txt, x, y, size, color) {
+    ctx.font = `700 ${size}px -apple-system, "Noto Sans KR", sans-serif`; ctx.fillStyle = color || "#F2F0E6";
+    ctx.textAlign = "center"; ctx.fillText(txt, x, y);
+  }
+
+  function draw(t) {
+    ctx.clearRect(0, 0, W, H);
+    // 바닥·벽
+    ctx.fillStyle = "#EADFCB"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#E2D3B8"; ctx.fillRect(0, H * 0.36, W, H);
+    // 칠판
+    const bw = W * 0.86, bh = H * 0.115, bx = (W - bw) / 2, by = H * 0.02;
+    ctx.fillStyle = "#6B4A2F"; rr(bx - 6, by - 6, bw + 12, bh + 12, 10); ctx.fill();
+    ctx.fillStyle = "#2F6B4F"; rr(bx, by, bw, bh, 6); ctx.fill();
+    const k = W / 760;
+    chalkText(ev ? (ev.byUser ? "내가 대통령이 되어 말하는 중" : `오늘의 수업 · ${ev.tick}번째 말`) : "러스트 브레인 교실", W / 2, by + bh * 0.44, Math.max(13, 20 * k));
+    chalkText(ev ? `반 분위기: ${ev.mood}` : "▶ 를 누르면 수업이 시작돼요", W / 2, by + bh * 0.80, Math.max(11, 15 * k), "#CFE3D6");
+    // 대통령
+    const ps = Math.max(0.62, Math.min(1.0, W / 620, H / 640));
+    president(W / 2, H * 0.29, ps, t);
+    const sp = seats();
+    // 가르침 줄 · 교감 줄
+    if (ev && ev.teach) {
+      const p = sp[ev.teach.student];
+      ctx.strokeStyle = "rgba(224,165,38,.9)"; ctx.lineWidth = 3; ctx.setLineDash([7, 6]);
+      ctx.lineDashOffset = -t / 40; ctx.beginPath(); ctx.moveTo(W / 2, H * 0.31); ctx.quadraticCurveTo(W / 2, p.y - 40, p.x, p.y - 44 * p.s); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (ev && ev.bond) {
+      const a = sp[ev.bond.a], b = sp[ev.bond.b];
+      ctx.strokeStyle = "rgba(217,87,126,.7)"; ctx.lineWidth = 3; ctx.beginPath();
+      ctx.moveTo(a.x, a.y + 26 * a.s); ctx.quadraticCurveTo((a.x + b.x) / 2, Math.max(a.y, b.y) + 48, b.x, b.y + 26 * b.s); ctx.stroke();
+    }
+    // 학생
+    const n = roster ? roster.students.length : 15;
+    for (let i = 0; i < n; i++) {
+      const p = sp[i]; if (!p) continue;
+      // 책상
+      ctx.fillStyle = "#B98A5E"; rr(p.x - 34 * p.s, p.y + 30 * p.s, 68 * p.s, 14 * p.s, 4); ctx.fill();
+      const seat = ev ? ev.seats[i] : null;
+      const st = seat ? seat.state : null;
+      const main = roster ? roster.students[i].main : 0;
+      const ring = i === sel ? "#1F2A44" : (ev && ev.teach && ev.teach.student === i ? "#E0A526" : null);
+      robot(p.x, p.y, p.s * 0.9, st, { antenna: STYLE_COLORS[main], ring, pop: !!seat, remembered: seat && seat.remembered }, t);
+      // 이름 · 감정
+      ctx.textAlign = "center"; ctx.fillStyle = "#1F2A44";
+      ctx.font = `700 ${Math.max(10, 12 * p.s)}px -apple-system, sans-serif`;
+      ctx.fillText(roster ? roster.students[i].name : "", p.x, p.y + 44 * p.s + Math.max(12, 14 * p.s));
+      if (st) {
+        ctx.font = `${Math.max(10, 11.5 * p.s)}px -apple-system, sans-serif`; ctx.fillStyle = "#4A4F5C";
+        ctx.fillText(st.name, p.x, p.y + 44 * p.s + Math.max(25, 28 * p.s));
+      }
+    }
+  }
+  function loop(t) { draw(t); requestAnimationFrame(loop); }
+
+  // ---------- 화면 글 ----------
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  function name(i) { return roster ? roster.students[i].name : "#" + i; }
+  function render() {
+    if (!ev) return;
+    $("tick").textContent = `${ev.tick}번째 말 · 한 명 판단 ${ev.inferUs.toFixed(0)}µs`;
+    $("who").textContent = ev.byUser ? "🎤 나 (대통령 대신)" : `🎩 대통령 · ${ev.intent}`;
+    const anyRead = ev.focus.some((f) => f.read);
+    const readCount = ev.focus.filter((f) => f.read).length;
+    $("speech").innerHTML = ev.focus.length
+      ? ev.focus.map((f) => f.read
+          ? `<span class="w read" style="--a:${(0.15 + 0.7 * f.a).toFixed(2)}" title="${(f.a * 100).toFixed(0)}%">${esc(f.w)}</span>`
+          : `<span class="w ${anyRead ? "skip" : ""}">${esc(f.w)}</span>`).join(" ")
+      : esc(ev.text);
+    $("reason").textContent = ev.reason + (ev.focus.length > readCount
+      ? ` · 긴 말이라 Indexer 가 ${ev.focus.length}어절 중 ${readCount}개만 골라 자세히 읽었어요(노란색).`
+      : " · 노란색이 진할수록 더 집중해서 읽은 어절이에요.");
+    $("oldState").textContent = ev.old.name;
+    const counts = {};
+    ev.seats.forEach((s) => { counts[s.state.emotion] = (counts[s.state.emotion] || 0) + 1; });
+    const kinds = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    $("newSummary").textContent = `${kinds.length}가지 감정`;
+    $("newSub").textContent = kinds.slice(0, 3).map(([k, v]) => `${k} ${v}`).join(" · ");
+    const h = [];
+    if (ev.teach) {
+      const t = ev.teach;
+      h.push(`✏️ <b>${esc(name(t.student))}</b> 가 <b>${esc(t.before.name)}</b>(으)로 반응해서, 대통령이 “이 말엔 <b>${esc(t.target.name)}</b>” 하고 가르쳤어요. → 지금은 <b>${esc(t.after.name)}</b>`);
+    }
+    if (ev.bond) h.push(`🤝 <b>${esc(name(ev.bond.a))}</b> 와 <b>${esc(name(ev.bond.b))}</b> 가 둘 다 ${esc(ev.bond.emotion)}을(를) 느껴서 성격이 서로 조금 닮아 갔어요.`);
+    const rem = ev.seats.filter((s) => s.remembered).map((s) => name(s.id));
+    if (rem.length) h.push(`📌 전에 배운 말이라 그대로 기억해 낸 학생: ${rem.map(esc).join(", ")}`);
+    $("happen").innerHTML = h.length ? h.join("<br>") : "특별한 일은 없었어요.";
+    const line = `<span class="t">${ev.tick}</span>${ev.byUser ? "🎤" : "🎩"} “${esc(ev.text.length > 40 ? ev.text.slice(0, 40) + "…" : ev.text)}” → ${esc(ev.mood)}${ev.teach ? " ✏️" + esc(name(ev.teach.student)) : ""}`;
+    log.unshift(line); if (log.length > 40) log.pop();
+    $("log").innerHTML = log.map((l) => `<li>${l}</li>`).join("");
+    if (sel >= 0) openSheet(sel);
+  }
+
+  function openSheet(i) {
+    sel = i;
+    const p = roster.students[i];
+    const s = ev ? ev.seats[i] : null;
+    const bias = (s && s.bias && s.bias.length) ? s.bias : p.bias;
+    const bars = roster.styles.map((nm, k) => {
+      const v = Math.max(0, Math.min(1, (bias[k] + 3) / 6));
+      return `<div class="bar"><span class="n">${esc(nm)}</span><span class="track"><span class="fill" style="width:${(v * 100).toFixed(0)}%;background:${STYLE_COLORS[k]}"></span></span><span class="v">${bias[k].toFixed(1)}</span></div>`;
+    }).join("");
+    let now = "<div class='sub'>아직 들은 말이 없어요.</div>";
+    if (s) {
+      const ex = s.experts.map((x) => `<span class="chip"><span class="dot" style="background:${STYLE_COLORS[x.s]}"></span>${esc(roster.styles[x.s])} ${(x.g * 100).toFixed(0)}%</span>`).join("");
+      now = `<div class="label" style="margin-top:12px">이번 말에 답한 전문가 (6명 중 2명만 계산)</div>${ex}
+        <div class="vs"><div><div class="label">새 뇌 · ${esc(p.name)}</div><div class="big"><span class="dot" style="background:${s.state.color};width:12px;height:12px;margin-right:6px"></span>${esc(s.state.name)}</div><div class="sub">확신 ${(s.conf * 100).toFixed(0)}%${s.remembered ? " · 배운 말 기억" : ""}</div></div>
+        <div><div class="label">옛 뇌</div><div class="big">${esc(ev.old.name)}</div><div class="sub">성격과 상관없이 모두 같음</div></div></div>`;
+    }
+    $("sheetBody").innerHTML = `<div class="big">${esc(p.name)} <span class="sub" style="font-size:14px">${esc(p.trait)}</span></div>
+      <div class="label" style="margin-top:10px">성격 = 전문가 쪽으로 기운 정도 (가르침·교감으로 조금씩 바뀌어요)</div>${bars}${now}`;
+    $("sheet").classList.add("open"); $("scrim").classList.add("open");
+  }
+  function closeSheet() { sel = -1; $("sheet").classList.remove("open"); $("scrim").classList.remove("open"); }
+  window.onBack = () => { if (sel >= 0) { closeSheet(); return true; } return false; };
+
+  // ---------- 진행 ----------
+  function stepOnce() {
+    const e = call("step"); if (!e) { pause(); return; }
+    ev = e; popAt = performance.now(); render();
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (!playing) return;
+    timer = setTimeout(() => { stepOnce(); schedule(); }, 3600 / speed);
+  }
+  function play() { playing = true; $("play").textContent = "⏸ 멈춤"; stepOnce(); schedule(); }
+  function pause() { playing = false; $("play").textContent = "▶ 계속"; clearTimeout(timer); }
+  window.pauseClass = pause;
+
+  $("play").onclick = () => (playing ? pause() : play());
+  $("speed").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    speed = parseFloat(b.dataset.s);
+    [...$("speed").children].forEach((x) => x.classList.toggle("on", x === b));
+    schedule();
+  };
+  $("mic").onclick = () => {
+    const open = !$("sayRow").classList.contains("open");
+    $("sayRow").classList.toggle("open", open); $("mic").classList.toggle("on", open);
+    if (open) { pause(); $("sayText").focus(); }
+  };
+  function sayNow() {
+    const t = $("sayText").value.trim(); if (!t) return;
+    const e = call("say", t); if (!e) return;
+    ev = e; popAt = performance.now(); render(); $("sayText").value = "";
+  }
+  $("sayBtn").onclick = sayNow;
+  $("sayText").addEventListener("keydown", (e) => { if (e.key === "Enter") sayNow(); });
+  $("scrim").onclick = closeSheet;
+  cv.addEventListener("click", (e) => {
+    if (!roster) return;
+    const r = cv.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = -1, bd = 1e9;
+    seats().forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = i; } });
+    if (best >= 0 && bd < 70) openSheet(best);
+  });
+  window.addEventListener("resize", resize);
+
+  function start() {
+    resize();
+    roster = call("roster");
+    if (roster) $("tick").textContent = `학생 ${roster.students.length}명 · 뇌 파라미터 ${roster.params.toLocaleString()}개`;
+    requestAnimationFrame(loop);
+  }
+  if (bridge()) start();
+  else {
+    const s = document.createElement("script"); s.src = "demo.js";
+    s.onload = start; s.onerror = () => { start(); };
+    document.head.appendChild(s);
+  }
+})();
+</script>
+</body>
+</html>

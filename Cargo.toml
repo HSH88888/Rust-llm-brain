@@ -1,0 +1,31 @@
+[package]
+name = "rust-llm-brain"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.70"
+description = "러스트 LLM 브레인 — 순수 러스트 초경량 판단 뇌(n-gram 표 · Sparse Attention · 로봇별 MoE), 외부 크레이트 0개"
+license = "MIT"
+
+[lib]
+name = "rust_llm_brain"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "train"
+path = "src/bin/train.rs"
+
+[[bin]]
+name = "classroom"
+path = "src/bin/classroom.rs"
+
+# 외부 크레이트 0개 — 이 표는 반드시 비어 있어야 한다(tests/pure_std.rs 가 검사).
+[dependencies]
+
+[features]
+# PC JVM 에서 JNI 경계를 시험할 때만 켠다.
+jni-host = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
