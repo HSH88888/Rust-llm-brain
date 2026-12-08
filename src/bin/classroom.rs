@@ -25,7 +25,7 @@ fn show(c: &Classroom, e: &Event) {
             .iter()
             .map(|(x, g)| format!("{}{:.0}%", rust_llm_brain::persona::STYLE_NAMES[*x], g * 100.0))
             .collect();
-        println!("    {:<3}({:<5}) → {:<10} 전문가 {}", p.name, p.trait_name, state(s.reaction.state).name, ex.join("+"));
+        println!("    {:<3}({:<5}) → {:<10} {:<10} 전문가 {}", p.name, p.trait_name, state(s.reaction.state).name, s.act.korean(), ex.join("+"));
     }
     if let Some(t) = &e.teaching {
         println!(
@@ -38,6 +38,15 @@ fn show(c: &Classroom, e: &Event) {
     if let Some((a, b, _)) = e.bond {
         println!("    🤝 {} 와 {} 가 같은 마음이라 서로 조금 닮아 갔어요", c.brain.personas[a].name, c.brain.personas[b].name);
     }
+    for t in &e.together {
+        let names: Vec<&str> = t.members().iter().map(|i| c.brain.personas[*i].name).collect();
+        let what = match t {
+            rust_llm_brain::behavior::Together::HighFive { .. } => "하이파이브",
+            rust_llm_brain::behavior::Together::Pat { .. } => "토닥토닥",
+            rust_llm_brain::behavior::Together::Dance { .. } => "둘러서서 춤",
+        };
+        println!("    🤸 {}: {}", what, names.join(" · "));
+    }
     println!("    반 분위기: {} · 한 명 판단 {:.0}µs", e.mood, e.infer_us);
 }
 
@@ -49,8 +58,17 @@ fn main() {
         let n: usize = args.get(3).and_then(|a| a.parse().ok()).unwrap_or(12);
         let mut c = Classroom::new();
         let roster = rust_llm_brain::classroom::roster_json(&c);
-        let events: Vec<String> = (0..n).map(|_| rust_llm_brain::classroom::event_json(&c.step())).collect();
-        std::fs::write(&path, format!("window.DEMO={{\"roster\":{},\"events\":[{}]}};\n", roster, events.join(","))).expect("write demo");
+        let mut events = Vec::new();
+        let mut frees = Vec::new();
+        for _ in 0..n {
+            frees.push(rust_llm_brain::classroom::free_json(&c.free_time()));
+            events.push(rust_llm_brain::classroom::event_json(&c.step()));
+        }
+        std::fs::write(
+            &path,
+            format!("window.DEMO={{\"roster\":{},\"events\":[{}],\"free\":[{}]}};\n", roster, events.join(","), frees.join(",")),
+        )
+        .expect("write demo");
         println!("{path} 에 {n}개 장면을 적었어요");
         return;
     }

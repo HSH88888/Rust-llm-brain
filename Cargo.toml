@@ -1,6 +1,6 @@
 [package]
 name = "rust-llm-brain"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.70"
 description = "러스트 LLM 브레인 — 순수 러스트 초경량 판단 뇌(n-gram 표 · Sparse Attention · 로봇별 MoE), 외부 크레이트 0개"

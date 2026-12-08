@@ -1,0 +1,7 @@
+{
+  "name": "rust-llm-brain-classroom-3d",
+  "private": true,
+  "description": "러스트 브레인 교실 3D 화면 — Three.js 로 그리기만 하고, 판단·행동은 러스트 뇌가 정한다",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": { "esbuild": "0.28.2", "three": "0.187.0" }
+}

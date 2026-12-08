@@ -13,7 +13,7 @@ import android.webkit.WebViewClient;
 import android.window.OnBackInvokedDispatcher;
 
 /**
- * 교실 화면. 그림은 WebView(assets/classroom.html)가 그리고,
+ * 교실 화면. 그림은 WebView(assets/classroom3d.html · 3D, classroom.html · 2D)가 그리고,
  * 판단은 전부 러스트 뇌(NativeBrain)가 한다. 인터넷은 쓰지 않는다.
  */
 public class MainActivity extends Activity {
@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "Brain");
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         setContentView(web);
-        web.loadUrl("file:///android_asset/classroom.html");
+        web.loadUrl("file:///android_asset/classroom3d.html");
         // Android 13+ (targetSdk 36 은 예측형 뒤로 가기라 onBackPressed 가 불리지 않는다)
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -93,6 +93,13 @@ public class MainActivity extends Activity {
         public String step() {
             synchronized (lock) {
                 return handle == 0 ? "{\"error\":\"closed\"}" : NativeBrain.nativeStep(handle);
+            }
+        }
+
+        @JavascriptInterface
+        public String freeTime() {
+            synchronized (lock) {
+                return handle == 0 ? "{\"error\":\"closed\"}" : NativeBrain.nativeFree(handle);
             }
         }
 

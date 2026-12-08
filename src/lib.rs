@@ -8,10 +8,12 @@
 //! * [`model`] — 옛 신경망 + n-gram 표 + Sparse Attention(Indexer) + 로봇별 MoE
 //! * [`persona`] — 전문가 6명과 학생 로봇 15명의 성격
 //! * [`brain`] — 로봇별 기분·가르치기·교감·저장
+//! * [`behavior`] — 몸으로 하는 행동(혼자·함께·자유 시간)을 러스트가 정한다
 //! * [`classroom`] — 대통령 로봇과 학생 15명의 교실 시뮬레이션
 //!
 //! 외부 크레이트는 0개다.
 
+pub mod behavior;
 pub mod brain;
 pub mod classroom;
 pub mod corpus;

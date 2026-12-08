@@ -7,7 +7,7 @@ use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use crate::classroom::{esc, event_json, roster_json, Classroom};
+use crate::classroom::{esc, event_json, free_json, roster_json, Classroom};
 
 pub type JniEnv = *const *const usize;
 type JObject = *mut c_void;
@@ -115,6 +115,11 @@ pub extern "system" fn Java_com_hsh88888_rustbrain_NativeBrain_nativeStep(env: J
 pub extern "system" fn Java_com_hsh88888_rustbrain_NativeBrain_nativeSay(env: JniEnv, _c: JObject, h: i64, text: JString) -> JString {
     let t = unsafe { get_string(env, text) }.unwrap_or_default();
     guarded(env, || with_room(h, |r| event_json(&r.say(&t))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_hsh88888_rustbrain_NativeBrain_nativeFree(env: JniEnv, _c: JObject, h: i64) -> JString {
+    guarded(env, || with_room(h, |r| free_json(&r.free_time())))
 }
 
 #[no_mangle]

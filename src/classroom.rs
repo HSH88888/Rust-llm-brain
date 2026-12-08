@@ -11,6 +11,7 @@
 
 use std::path::Path;
 
+use crate::behavior::{plan_free, plan_reactions, Act, Free, Together};
 use crate::brain::{Brain, Focus, Reaction};
 use crate::model::decode;
 use crate::persona::{style_target, STYLE_NAMES};
@@ -64,6 +65,8 @@ pub const LINES: &[(usize, &str, usize)] = &[
 pub struct Seat {
     pub id: usize,
     pub reaction: Reaction,
+    /// 몸으로 하는 행동(러스트가 정함)
+    pub act: Act,
 }
 
 #[derive(Clone)]
@@ -90,6 +93,8 @@ pub struct Event {
     pub infer_us: f32,
     /// 이번 말이 끝난 뒤 학생마다의 성격 기울기(가르침·교감이 반영된 값)
     pub biases: Vec<[f32; crate::model::EXPERTS]>,
+    /// 함께 하는 행동(하이파이브·토닥이기·춤)
+    pub together: Vec<Together>,
 }
 
 pub struct Classroom {
@@ -99,6 +104,8 @@ pub struct Classroom {
     tick: u64,
     last_line: usize,
     last_mood: [usize; 5],
+    /// 친한 정도[i][j] — 교감·위로를 함께 할수록 쌓인다
+    pub affinity: Vec<Vec<f32>>,
 }
 
 /// 반 분위기 묶음: 0 밝음 · 1 가라앉음 · 2 들뜸 · 3 지침 · 4 어리둥절
@@ -132,7 +139,16 @@ impl Classroom {
     }
 
     fn with_brain(brain: Brain, seed: u64) -> Self {
-        Classroom { brain, old: Brain::old_brain(), rng: Rng::new(seed), tick: 0, last_line: usize::MAX, last_mood: [15, 0, 0, 0, 0] }
+        let n = brain.personas.len();
+        Classroom {
+            brain,
+            old: Brain::old_brain(),
+            rng: Rng::new(seed),
+            tick: 0,
+            last_line: usize::MAX,
+            last_mood: [15, 0, 0, 0, 0],
+            affinity: vec![vec![0.0; n]; n],
+        }
     }
 
     pub fn student_count(&self) -> usize {
@@ -170,6 +186,12 @@ impl Classroom {
         i
     }
 
+    /// 자유 시간 계획(학생마다 무엇을 할지). 지금 기분과 친한 정도를 본다.
+    pub fn free_time(&mut self) -> Vec<Free> {
+        let mood: Vec<usize> = (0..self.student_count()).map(|i| self.brain.mood_state(Some(i)) / VARIANT_COUNT).collect();
+        plan_free(&self.brain.personas, &mood, &self.affinity, &mut self.rng)
+    }
+
     /// 지켜보기: 대통령이 스스로 한마디 한다.
     pub fn step(&mut self) -> Event {
         let (intent, reason) = self.choose_intent();
@@ -193,7 +215,7 @@ impl Classroom {
         for i in 0..n {
             let r = self.brain.hear(Some(i), text);
             total_ns += r.infer_ns;
-            seats.push(Seat { id: i, reaction: r });
+            seats.push(Seat { id: i, reaction: r, act: Act::Idle });
         }
         let focus = self.brain.hear(None, text).focus;
         let old_state = self.old.hear(None, text).state;
@@ -237,6 +259,30 @@ impl Classroom {
             bond = Some((a, b, seats[a].reaction.state / VARIANT_COUNT));
         }
 
+        // ---- 몸으로 하는 행동(혼자 + 함께) ----
+        let emotions: Vec<(usize, usize)> = seats.iter().map(|s| (s.reaction.state / VARIANT_COUNT, s.reaction.state % VARIANT_COUNT)).collect();
+        let (acts, together) = plan_reactions(
+            &emotions,
+            &self.brain.personas,
+            bond.map(|(a, b, _)| (a, b)),
+            teaching.as_ref().map(|t| t.student),
+            &mut self.rng,
+        );
+        for (s, a) in seats.iter_mut().zip(acts) {
+            s.act = a;
+        }
+        for t in &together {
+            let m = t.members();
+            let w = if matches!(t, Together::Pat { .. }) { 0.6 } else { 0.4 };
+            for &a in &m {
+                for &b in &m {
+                    if a != b {
+                        self.affinity[a][b] = (self.affinity[a][b] + w).min(10.0);
+                    }
+                }
+            }
+        }
+
         let mut groups = [0usize; 5];
         for s in &seats {
             groups[group_of(s.reaction.state / VARIANT_COUNT)] += 1;
@@ -258,6 +304,7 @@ impl Classroom {
             mood,
             infer_us: total_ns as f32 / 1000.0 / n.max(1) as f32,
             biases: self.brain.personas.iter().map(|p| p.bias()).collect(),
+            together,
         }
     }
 }
@@ -323,14 +370,17 @@ pub fn roster_json(c: &Classroom) -> String {
         let bias = p.bias();
         let mix: Vec<String> = p.mix.iter().map(|m| format!("{:.2}", m)).collect();
         let b: Vec<String> = bias.iter().map(|m| format!("{:.2}", m)).collect();
+        // 바퀴 속도: 활발할수록 빠르고 느긋할수록 느리다
+        let speed = 1.0 + 0.7 * p.mix[1] + 0.2 * p.mix[2] - 0.35 * p.mix[4] - 0.1 * p.mix[3];
         o.push_str(&format!(
-            "{{\"id\":{},\"name\":{},\"trait\":{},\"mix\":[{}],\"bias\":[{}],\"main\":{}}}",
+            "{{\"id\":{},\"name\":{},\"trait\":{},\"mix\":[{}],\"bias\":[{}],\"main\":{},\"speed\":{:.2}}}",
             i,
             esc(p.name),
             esc(p.trait_name),
             mix.join(","),
             b.join(","),
-            p.main_style()
+            p.main_style(),
+            speed
         ));
     }
     o.push_str(&format!(
@@ -371,14 +421,30 @@ pub fn event_json(e: &Event) -> String {
         let ex: Vec<String> = r.experts.iter().map(|(x, g)| format!("{{\"s\":{},\"g\":{:.2}}}", x, g)).collect();
         let bias: Vec<String> = e.biases.get(i).map(|b| b.iter().map(|v| format!("{:.2}", v)).collect()).unwrap_or_default();
         o.push_str(&format!(
-            "{{\"id\":{},\"state\":{},\"conf\":{:.2},\"experts\":[{}],\"remembered\":{},\"bias\":[{}]}}",
+            "{{\"id\":{},\"state\":{},\"conf\":{:.2},\"experts\":[{}],\"remembered\":{},\"bias\":[{}],\"act\":{},\"actName\":{}}}",
             s.id,
             state_json(r.state),
             r.emotion_confidence,
             ex.join(","),
             r.remembered,
-            bias.join(",")
+            bias.join(","),
+            esc(s.act.key()),
+            esc(s.act.korean())
         ));
+    }
+    o.push_str("],\"together\":[");
+    for (i, t) in e.together.iter().enumerate() {
+        if i > 0 {
+            o.push(',');
+        }
+        match t {
+            Together::HighFive { a, b } => o.push_str(&format!("{{\"kind\":\"highfive\",\"a\":{a},\"b\":{b}}}")),
+            Together::Pat { a, b } => o.push_str(&format!("{{\"kind\":\"pat\",\"a\":{a},\"b\":{b}}}")),
+            Together::Dance { members } => {
+                let m: Vec<String> = members.iter().map(|x| x.to_string()).collect();
+                o.push_str(&format!("{{\"kind\":\"dance\",\"members\":[{}]}}", m.join(",")));
+            }
+        }
     }
     o.push_str("],\"teach\":");
     match &e.teaching {
@@ -400,9 +466,42 @@ pub fn event_json(e: &Event) -> String {
     o
 }
 
+/// 자유 시간 계획 JSON
+pub fn free_json(plan: &[Free]) -> String {
+    let items: Vec<String> = plan
+        .iter()
+        .enumerate()
+        .map(|(i, f)| match f.with() {
+            Some(j) => format!("{{\"id\":{i},\"do\":{},\"with\":{j}}}", esc(f.key())),
+            None => format!("{{\"id\":{i},\"do\":{}}}", esc(f.key())),
+        })
+        .collect();
+    format!("{{\"plans\":[{}]}}", items.join(","))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_student_gets_an_action_and_friendships_grow() {
+        let mut c = Classroom::new();
+        let mut any_together = 0;
+        for _ in 0..25 {
+            let e = c.step();
+            assert!(e.seats.iter().all(|s| !s.act.key().is_empty()));
+            any_together += e.together.len();
+            let j = event_json(&e);
+            assert!(j.contains("\"act\":") && j.contains("\"together\":["));
+        }
+        assert!(any_together > 0, "25번 중 한 번은 함께 하는 행동이 있어야 한다");
+        let total: f32 = c.affinity.iter().flatten().sum();
+        assert!(total > 0.0);
+        let plan = c.free_time();
+        assert_eq!(plan.len(), 15);
+        let j = free_json(&plan);
+        assert!(j.starts_with("{\"plans\":[") && j.ends_with("]}"));
+    }
 
     #[test]
     fn lines_cover_every_intent() {

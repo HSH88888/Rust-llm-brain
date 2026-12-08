@@ -20,5 +20,8 @@ public final class NativeBrain {
     /** 내가 대통령 대신 한마디 → 학생 15명 반응(JSON) */
     public static native String nativeSay(long handle, String text);
 
+    /** 자유 시간 계획: 학생마다 돌아다니기·쉬기·친구 찾아가기·구경하기·놀기(JSON) */
+    public static native String nativeFree(long handle);
+
     public static native void nativeClose(long handle);
 }
