@@ -80,7 +80,8 @@
     <div class="speed" id="speed">
       <button data-s="0.5">느리게</button><button data-s="1" class="on">보통</button><button data-s="2">빠르게</button>
     </div>
-    <button id="mic">🎤 내가 대통령</button>
+    <button id="mic">⌨️ 내가 대통령</button>
+    <button id="voice" title="바로 음성으로 말하기">🎤</button>
     <button onclick="location.href='classroom3d.html'">🧊 3D</button>
     <button id="full" title="전체 화면">⛶</button>
   </div>
@@ -460,13 +461,31 @@
   };
   $("mic").onclick = () => {
     const open = !$("sayRow").classList.contains("open");
-    $("sayRow").classList.toggle("open", open); $("mic").classList.toggle("on", open);
-    if (open) { pause(); $("sayText").focus(); }
+    openSay(open);
+    if (open) { pause(); focusSay(); }
   };
+  // ---- 🎤 바로 음성 입력 → 입력칸에만 넣는다. 맞으면 "말하기", 틀리면 입력칸을 눌러 키보드로 고친다 ----
+  function openSay(o) { $("sayRow").classList.toggle("open", o); $("mic").classList.toggle("on", o); }
+  function focusSay() { const t = $("sayText"); t.focus(); const n = t.value.length; try { t.setSelectionRange(n, n); } catch (e) {} if (window.Brain && window.Brain.showKeyboard) setTimeout(() => window.Brain.showKeyboard(), 120); }
+  window.onVoice = (text) => {
+    $("voice").classList.remove("on");
+    if (!text) return; // 취소
+    openSay(true); $("sayText").value = text; $("sayText").blur(); // 키보드는 띄우지 않는다 — 고칠 때 입력칸을 누르면 뜬다
+  };
+  window.onVoiceError = (msg) => { $("voice").classList.remove("on"); openSay(true); focusSay(); showErr(msg); };
+  $("voice").onclick = () => {
+    if (window.Brain && window.Brain.voice) { $("voice").classList.add("on"); window.Brain.voice(); return; }
+    // PC 미리보기: 브라우저 음성 인식이 있으면 쓰고, 없으면 입력칸만 연다
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { openSay(true); focusSay(); return; }
+    const r = new SR(); r.lang = "ko-KR"; r.onresult = (e) => window.onVoice(e.results[0][0].transcript); r.onerror = () => window.onVoice(null);
+    $("voice").classList.add("on"); r.start();
+  };
+  
   function sayNow() {
     const t = $("sayText").value.trim(); if (!t) return;
     const e = call("say", t); if (!e) return;
-    ev = e; popAt = performance.now(); render(); $("sayText").value = "";
+    ev = e; popAt = performance.now(); render(); $("sayText").value = ""; $("sayText").blur(); openSay(false);
   }
   $("sayBtn").onclick = sayNow;
   $("sayText").addEventListener("keydown", (e) => { if (e.key === "Enter") sayNow(); });

@@ -852,14 +852,33 @@ const ACTION_NAMES = { idle: "두리번", listen: "귀 기울이기", cheer: "�
 document.querySelectorAll("[data-stage]").forEach((b) => b.addEventListener("click", () => { setStage(b.dataset.stage); resetPositions(); startRoam(); }));
 $("play").onclick = (e) => { playing = !playing; e.currentTarget.textContent = playing ? "⏸" : "▶"; };
 $("cam").onclick = () => { follow = null; card.classList.remove("open"); camTween = { pos: new THREE.Vector3(0, 7.2, 10.8), tgt: new THREE.Vector3(0, 0.6, 0.4) }; };
-$("mic").onclick = () => { const o = !$("sayRow").classList.contains("open"); $("sayRow").classList.toggle("open", o); $("mic").classList.toggle("on", o); if (o) $("sayText").focus(); };
+$("mic").onclick = () => { const o = !$("sayRow").classList.contains("open"); openSay(o); if (o) focusSay(); };
+// ---- 🎤 바로 음성 입력 → 입력칸에만 넣는다. 맞으면 "말하기", 틀리면 입력칸을 눌러 키보드로 고친다 ----
+function openSay(o) { $("sayRow").classList.toggle("open", o); $("mic").classList.toggle("on", o); }
+function focusSay() { const t = $("sayText"); t.focus(); const n = t.value.length; try { t.setSelectionRange(n, n); } catch (e) {} if (window.Brain && window.Brain.showKeyboard) setTimeout(() => window.Brain.showKeyboard(), 120); }
+window.onVoice = (text) => {
+  $("voice").classList.remove("on");
+  if (!text) return; // 취소
+  openSay(true); $("sayText").value = text; $("sayText").blur(); // 키보드는 띄우지 않는다 — 고칠 때 입력칸을 누르면 뜬다
+};
+window.onVoiceError = (msg) => { $("voice").classList.remove("on"); openSay(true); focusSay(); showErr(msg); };
+$("voice").onclick = () => {
+  if (window.Brain && window.Brain.voice) { $("voice").classList.add("on"); window.Brain.voice(); return; }
+  // PC 미리보기: 브라우저 음성 인식이 있으면 쓰고, 없으면 입력칸만 연다
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { openSay(true); focusSay(); return; }
+  const r = new SR(); r.lang = "ko-KR"; r.onresult = (e) => window.onVoice(e.results[0][0].transcript); r.onerror = () => window.onVoice(null);
+  $("voice").classList.add("on"); r.start();
+};
+
 function sayNow() {
   const t = $("sayText").value.trim(); if (!t) return;
   try { pendingSay = brain.say(t); } catch (e) { showErr(e.message); return; }
-  $("sayText").value = ""; $("sayText").blur();
+  $("sayText").value = ""; $("sayText").blur(); openSay(false);
+  if (!playing) { playing = true; $("play").textContent = "⏸"; } // 음성 입력하느라 멈췄으면 다시 이어서
   if (phase === "roam") startGather();
   else if (phase === "react") startGather();
-  ui.line.innerHTML = "🎤 내가 대통령 대신 말할게요…";
+  ui.line.innerHTML = "🗣 내가 대통령 대신 말할게요…";
 }
 $("sayBtn").onclick = sayNow;
 $("sayText").addEventListener("keydown", (e) => { if (e.key === "Enter") sayNow(); });

@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 인터넷 권한 없음: 러스트 뇌와 화면이 모두 폰 안에서만 돈다. -->
+    <!-- 인터넷·마이크 권한 없음: 러스트 뇌와 화면은 폰 안에서만 돈다.
+         🎤 음성 입력은 폰에 있는 음성 인식 앱(구글)을 불러 쓰고 글자만 돌려받는다. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
     <application
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"

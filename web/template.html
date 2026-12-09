@@ -36,7 +36,7 @@
   .bars i { height: 7px; border-radius: 4px; background: #EFE8DB; overflow: hidden; display: block; } .bars b { display: block; height: 100%; border-radius: 4px; }
   #ticker { font-variant-numeric: tabular-nums; }
   .bottom .t { margin-left: 4px; }
-  @media (max-width: 470px) { .bottom .t { display: none; } .bottom button, .bottom .btn { padding: 10px 12px; } }
+  @media (max-width: 470px) { .bottom { gap: 5px; } .bottom .t { display: none; } .bottom button, .bottom .btn { padding: 10px 8px; } }
 </style></head>
 <body>
 <canvas id="c"></canvas>
@@ -48,7 +48,7 @@
 <div id="sayRow"><input id="sayText" maxlength="200" placeholder="학생들에게 할 말을 적어 보세요" enterkeyhint="send"><button id="sayBtn">말하기</button></div>
 <div class="bottom">
   <button data-stage="lounge">🛋<span class="t"> 교실</span></button><button data-stage="yard">🌳<span class="t"> 운동장</span></button>
-  <button id="play">⏸</button><button id="cam" title="전체 보기">🎥</button><button id="mic" title="내가 대통령 대신 말하기">🎤<span class="t"> 말하기</span></button>
+  <button id="play">⏸</button><button id="cam" title="전체 보기">🎥</button><button id="mic" title="글로 말하기(키보드)">⌨️<span class="t"> 말하기</span></button><button id="voice" title="바로 음성으로 말하기">🎤</button>
   <button id="full" title="전체 화면">⛶</button><a class="btn" href="classroom.html">2D</a>
 </div>
 <!--DEMO-->

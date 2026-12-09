@@ -12,7 +12,7 @@ android {
         targetSdk = 36
         // CI 가 -PbuildNumber=<실행 번호> 를 넘기면 빌드마다 버전 코드가 올라가 덮어 설치된다.
         versionCode = 1 + ((project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 0)
-        versionName = "0.2.3"
+        versionName = "0.2.4"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

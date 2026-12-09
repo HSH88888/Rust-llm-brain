@@ -2,6 +2,12 @@ package com.hsh88888.rustbrain;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.speech.RecognizerIntent;
+import android.view.inputmethod.InputMethodManager;
+import org.json.JSONObject;
+import java.util.ArrayList;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -29,6 +35,7 @@ public class MainActivity extends Activity {
     private volatile boolean fullscreen = false;
     /** 전체 화면에서 글자·버튼이 비켜야 할 카메라 구멍 여백(CSS 픽셀): 왼·위·오른·아래 */
     private volatile String cut = "0,0,0,0";
+    private static final int REQ_VOICE = 7;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -154,6 +161,42 @@ public class MainActivity extends Activity {
         if (hasFocus && fullscreen) applyFullscreen(true);
     }
 
+    /** 🎤: 폰의 음성 입력(구글)을 바로 띄운다. 앱에는 마이크 권한이 필요 없다. */
+    private void startVoice() {
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR");
+        i.putExtra(RecognizerIntent.EXTRA_PROMPT, "학생들에게 할 말을 해 보세요");
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        try {
+            startActivityForResult(i, REQ_VOICE);
+        } catch (ActivityNotFoundException e) {
+            web.evaluateJavascript("window.onVoiceError && window.onVoiceError('이 폰에서는 음성 입력을 쓸 수 없어요. 키보드의 마이크를 써 보세요.')", null);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_VOICE) return;
+        String text = null;
+        if (resultCode == RESULT_OK && data != null) {
+            ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (r != null && !r.isEmpty()) text = r.get(0);
+        }
+        // 인식된 말은 입력칸에만 넣는다 — 맞으면 "말하기", 틀리면 입력칸을 눌러 키보드로 고친다
+        String arg = text == null ? "null" : JSONObject.quote(text);
+        web.evaluateJavascript("window.onVoice && window.onVoice(" + arg + ")", null);
+    }
+
+    /** 입력칸에 초점이 간 뒤 키보드를 올린다 */
+    private void showKeyboard() {
+        web.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(web, InputMethodManager.SHOW_IMPLICIT);
+    }
+
     /** 학생 창이 열려 있으면 닫고, 아니면 앱을 닫는다. */
     private void handleBack() {
         web.evaluateJavascript("window.onBack ? window.onBack() : false", v -> {
@@ -202,6 +245,18 @@ public class MainActivity extends Activity {
             synchronized (lock) {
                 return handle == 0 ? "{\"error\":\"closed\"}" : NativeBrain.nativeStep(handle);
             }
+        }
+
+        /** 화면의 🎤 버튼: 바로 음성 입력 */
+        @JavascriptInterface
+        public void voice() {
+            runOnUiThread(MainActivity.this::startVoice);
+        }
+
+        /** 입력칸에 초점을 준 뒤 키보드 올리기 */
+        @JavascriptInterface
+        public void showKeyboard() {
+            runOnUiThread(MainActivity.this::showKeyboard);
         }
 
         /** 화면의 ⛶ 버튼: 전체 화면 켜고 끄기 */
