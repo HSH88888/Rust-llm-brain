@@ -23,5 +23,8 @@ public final class NativeBrain {
     /** 자유 시간 계획: 학생마다 돌아다니기·쉬기·친구 찾아가기·구경하기·놀기(JSON) */
     public static native String nativeFree(long handle);
 
+    /** 바뀐 것(교감·친밀도·가르침)을 지금 저장한다. 화면을 벗어날 때 부른다. */
+    public static native String nativeSave(long handle);
+
     public static native void nativeClose(long handle);
 }

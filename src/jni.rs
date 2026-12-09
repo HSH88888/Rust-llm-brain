@@ -122,10 +122,28 @@ pub extern "system" fn Java_com_hsh88888_rustbrain_NativeBrain_nativeFree(env: J
     guarded(env, || with_room(h, |r| free_json(&r.free_time())))
 }
 
+/// 바뀐 것(교감·친밀도·가르침)을 지금 저장한다. 앱이 화면을 벗어날 때(onPause) 부른다.
+#[no_mangle]
+pub extern "system" fn Java_com_hsh88888_rustbrain_NativeBrain_nativeSave(env: JniEnv, _c: JObject, h: i64) -> JString {
+    guarded(env, || {
+        with_room(h, |r| match r.save() {
+            Ok(true) => "{\"saved\":true}".to_string(),
+            Ok(false) => "{\"saved\":false,\"reason\":\"no change\"}".to_string(),
+            Err(e) => error_json(&format!("저장하지 못했어요: {e}")),
+        })
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_hsh88888_rustbrain_NativeBrain_nativeClose(_env: JniEnv, _c: JObject, h: i64) {
     let removed = h != 0 && live().lock().map(|mut s| s.remove(&h)).unwrap_or(false);
     if removed {
+        // 닫기 전에 마지막 변화를 남긴다(닫는 순간까지의 교감·친밀도).
+        if let Some(handle) = unsafe { (h as *const Handle).as_ref() } {
+            if let Ok(mut room) = handle.room.lock() {
+                let _ = room.save();
+            }
+        }
         drop(unsafe { Box::from_raw(h as *mut Handle) });
     }
 }

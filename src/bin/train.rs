@@ -20,6 +20,11 @@ use rust_llm_brain::tokens::{tokenize, Token};
 
 const EPOCHS: usize = 320;
 
+/// 바퀴 수를 바꿔 볼 수 있게(실험용). 없으면 320.
+fn epochs() -> usize {
+    std::env::var("RLLM_EPOCHS").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(EPOCHS)
+}
+
 fn drop_hash(x: &mut [f32; DIM], rng: &mut Rng, rate: f32) {
     let keep = 1.0 / (1.0 - rate);
     for v in x.iter_mut().take(512) {
@@ -52,28 +57,46 @@ fn emotion_acc(m: &Model, set: &[(&str, usize)]) -> f32 {
     ok as f32 / set.len() as f32
 }
 
-fn train(cfg: Config, corpus: &[Sample]) -> Model {
-    let mut corpus: Vec<&Sample> = corpus.iter().collect();
+fn train(cfg: Config, corpus: &[Sample], epochs: usize) -> Model {
     let mut m = Model::seeded(cfg, 20261208);
+    learn(&mut m, corpus, epochs, 1.0, cfg.engram);
+    m
+}
+
+/// 이어 배우기 — 이미 배운 뇌에 더 큰 말뭉치를 낮은 학습률로 더 배운다.
+///
+/// 한 번에 2.6배 말뭉치를 배우면 n-gram 표의 칸들이 여러 말뜻을 함께 떠안아
+/// 은닉층이 새 말을 배우지 못한다(2026-12-09: 학습 100%→37%).
+/// 그래서 작은 말뭉치로 먼저 배운 뒤, 표는 얼려 두고 새 문장을 조금씩 더한다.
+fn continue_train(m: &mut Model, corpus: &[Sample], epochs: usize, scale: f32) {
+    learn(m, corpus, epochs, scale, false);
+}
+
+fn learn(m: &mut Model, corpus: &[Sample], epochs: usize, scale: f32, engram_on: bool) {
+    let mut order: Vec<&Sample> = corpus.iter().collect();
     let mut rng = Rng::new(777);
     let people = roster();
-    for epoch in 0..EPOCHS {
-        rng.shuffle(&mut corpus);
-        let decay = (epoch as f32 / EPOCHS as f32).powf(1.5);
+    for epoch in 0..epochs {
+        // 바퀴마다 난수 흐름을 새로 시작해 순서를 고르게 섞는다(같은 흐름을 이어 쓰면
+        // 섞임이 한쪽으로 기울어 학습이 무너지는 일이 있었다 — 2026-12-09).
+        let mut sh = Rng::new(epoch as u64 + 1);
+        sh.shuffle(&mut order);
+        let order = &order;
+        let decay = (epoch as f32 / epochs as f32).powf(1.5);
         let lr = Lr {
-            out: 0.75 * (1.0 - 0.88 * decay) + 0.02,
-            hidden: 0.16 * (1.0 - 0.85 * decay) + 0.004,
-            emb: 0.6 * (1.0 - 0.85 * decay) + 0.01,
-            attn: 0.08 * (1.0 - 0.85 * decay) + 0.002,
-            expert: 0.30 * (1.0 - 0.85 * decay) + 0.01,
-            router: 0.10 * (1.0 - 0.85 * decay) + 0.005,
+            out: (0.75 * (1.0 - 0.88 * decay) + 0.02) * scale,
+            hidden: (0.16 * (1.0 - 0.85 * decay) + 0.004) * scale,
+            emb: if engram_on { (0.6 * (1.0 - 0.85 * decay) + 0.01) * scale } else { 0.0 },
+            attn: (0.08 * (1.0 - 0.85 * decay) + 0.002) * scale,
+            expert: (0.30 * (1.0 - 0.85 * decay) + 0.01) * scale,
+            router: (0.10 * (1.0 - 0.85 * decay) + 0.005) * scale,
         };
-        for s in &corpus {
+        for s in order {
             let mut x = encode(&s.text);
             drop_hash(&mut x, &mut rng, 0.35);
-            let toks = if cfg.engram { noisy(&tokenize(&s.text), &mut rng, 0.15) } else { Vec::new() };
+            let toks = if engram_on { noisy(&tokenize(&s.text), &mut rng, 0.15) } else { Vec::new() };
             m.train_step(&x, &toks, None, &teacher::target(s.emotion, s.variant), lr);
-            if cfg.moe {
+            if m.cfg.moe {
                 // 같은 문장을 아무 로봇 하나의 성격으로 한 번 더 — 전문가는 크게, 공유 뇌는 조금
                 let p = &people[rng.below(people.len())];
                 let t = style_target(&p.mix, s.emotion, s.variant);
@@ -81,7 +104,6 @@ fn train(cfg: Config, corpus: &[Sample]) -> Model {
             }
         }
     }
-    m
 }
 
 struct Row {
@@ -159,7 +181,7 @@ fn persona_report(m: &Model) {
 }
 
 fn save(m: &Model, path: &str) {
-    let bytes = store::encode(&Saved { model: m.clone(), learned: Vec::new(), taught: Vec::new() });
+    let bytes = store::encode(&Saved { model: m.clone(), learned: Vec::new(), taught: Vec::new(), affinity: Vec::new() });
     std::fs::create_dir_all("assets").expect("assets");
     std::fs::write(path, &bytes).expect("write");
     println!("  저장: {path} ({} KB)", bytes.len() / 1024);
@@ -169,7 +191,7 @@ fn main() {
     let quick = std::env::args().any(|a| a == "quick");
     let old = seed_corpus();
     let new = full_corpus();
-    println!("학습 문장: 원래 {}개 / v2 {}개 × {} 바퀴 (평가 문장은 학습에 쓰지 않음)\n", old.len(), new.len(), EPOCHS);
+    println!("학습 문장: 원래 {}개 / v2 {}개 × {} 바퀴 (평가 문장은 학습에 쓰지 않음)\n", old.len(), new.len(), epochs());
     let mid1 = Config { engram: true, sparse: false, moe: false };
     let mid2 = Config { engram: true, sparse: true, moe: false };
     // (구성, v2 말뭉치를 쓰는가)
@@ -189,7 +211,17 @@ fn main() {
     for (cfg, v2) in runs {
         let t0 = Instant::now();
         let corpus = if v2 { &new } else { &old };
-        let m = train(cfg, corpus);
+        let m = if v2 {
+            // 1단계: 넓은 일상 문장(`corpus_wide`)을 뺀 말뭉치를 충분히 배운다(표가 자란다).
+            let warm = rust_llm_brain::corpus::warm_corpus();
+            let mut model = train(cfg, &warm, epochs());
+            // 2단계: 넓은 문장까지 포함한 전체 말뭉치를 낮은 학습률로 이어 배운다(표는 얼림).
+            println!("   (이어 배우기: {}문장 × {}바퀴)", new.len(), (epochs() / 4).max(1));
+            continue_train(&mut model, &new, (epochs() / 4).max(1), 0.2);
+            model
+        } else {
+            train(cfg, corpus, epochs())
+        };
         let mut r = measure(&m, corpus);
         r.label = format!("{}{}", cfg.label(), if v2 { " · v2 문장" } else { "" });
         println!("■ {} — 학습 {:.0}초", r.label, t0.elapsed().as_secs_f32());

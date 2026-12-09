@@ -723,15 +723,39 @@ mod tests {
     }
 }
 
-/// v2 학습 말뭉치 = 원래 문장 + 추가 상황 문장 300개(같은 방식으로 강도·"진짜" 증강).
-pub fn full_corpus() -> Vec<Sample> {
-    let mut out = seed_corpus();
-    for &(text, emotion) in crate::corpus_extra::EXTRA {
+/// `full_corpus()` 의 일부를 만든다(같은 방식으로 강도·"진짜" 증강).
+fn extend(out: &mut Vec<Sample>, list: impl Iterator<Item = &'static (&'static str, usize)>) {
+    for &(text, emotion) in list {
         let variant = variant_for(text, emotion);
         out.push(Sample { text: text.to_string(), emotion, variant });
         if !crate::lexicon::AMPLIFIERS.iter().any(|a| text.contains(a)) {
             out.push(Sample { text: format!("진짜 {}", text), emotion, variant: variant.max(2) });
         }
     }
+}
+
+/// 1단계(먼저 배우기) 말뭉치 = 원래 문장 + 상황 300 + 뒤집기·부정 90.
+///
+/// 넓은 일상 문장(`corpus_wide`)은 여기 넣지 않는다 — 한 번에 다 배우면 이 뇌(표 16,384줄)가
+/// 감당하지 못해 오히려 전체가 무너졌다. `full_corpus()` 로 2단계에서 이어 배운다.
+pub fn warm_corpus() -> Vec<Sample> {
+    let mut out = seed_corpus();
+    extend(
+        &mut out,
+        crate::corpus_extra::EXTRA.iter().chain(crate::corpus_twist::TWIST.iter()),
+    );
+    out
+}
+
+/// v2·v3 학습 말뭉치 = 원래 문장 + 상황 300 + 넓은 일상 600 + 뒤집기·부정 90.
+pub fn full_corpus() -> Vec<Sample> {
+    let mut out = seed_corpus();
+    extend(
+        &mut out,
+        crate::corpus_extra::EXTRA
+            .iter()
+            .chain(crate::corpus_wide::wide())
+            .chain(crate::corpus_twist::TWIST.iter()),
+    );
     out
 }

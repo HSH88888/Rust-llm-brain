@@ -28,6 +28,8 @@ static BASE_BYTES: &[u8] = &[];
 pub const FILE_NAME: &str = "brain_v2.bin";
 const MOOD_BLEND: f32 = 0.14;
 const MOOD_DECAY: f32 = 0.70;
+/// 가르친 문장을 몇 개까지 기억하는가(넘으면 가장 오래된 것부터 정리).
+pub const TAUGHT_LIMIT: usize = 1024;
 
 /// 어절 하나를 얼마나 봤는지
 #[derive(Clone, Debug)]
@@ -57,7 +59,11 @@ pub struct Brain {
     pub personas: Vec<Persona>,
     moods: Vec<[f32; OUT]>,
     taught: Vec<Taught>,
+    /// 로봇 간 친밀도[i][j] — 교실에서 함께 하는 행동·교감으로 쌓이고, 저장 파일에 함께 담긴다.
+    pub affinity: Vec<Vec<f32>>,
     dir: Option<PathBuf>,
+    /// 마지막 저장 뒤로 바뀐 것이 있는가(저장은 몇 걸음에 한 번·앱을 닫을 때만).
+    dirty: bool,
 }
 
 fn default_mood() -> [f32; OUT] {
@@ -114,7 +120,8 @@ impl Brain {
     fn fresh(model: Model, dir: Option<PathBuf>) -> Self {
         let personas = roster();
         let moods = vec![default_mood(); personas.len() + 1];
-        Brain { model, personas, moods, taught: Vec::new(), dir }
+        let n = personas.len();
+        Brain { model, personas, moods, taught: Vec::new(), affinity: vec![vec![0.0; n]; n], dir, dirty: false }
     }
 
     /// 새 뇌(n-gram 표 + Sparse Attention + 로봇별 MoE), 메모리에만
@@ -136,6 +143,11 @@ impl Brain {
                     p.learned = l;
                 }
                 b.taught = s.taught;
+                // 판 1 파일이거나 크기가 안 맞으면 0(서로 모르는 사이)에서 다시 시작한다.
+                let n = b.personas.len();
+                if s.affinity.len() == n && s.affinity.iter().all(|r| r.len() == n) {
+                    b.affinity = s.affinity;
+                }
                 return b;
             }
         }
@@ -144,16 +156,36 @@ impl Brain {
         b
     }
 
-    pub fn save(&self) -> std::io::Result<bool> {
-        let Some(d) = &self.dir else { return Ok(false) };
+    /// 지금 상태(뇌·성격 기울기·가르친 문장·친밀도)를 통째로 저장한다.
+    pub fn save(&mut self) -> std::io::Result<bool> {
+        let Some(d) = self.dir.clone() else { return Ok(false) };
         let saved = Saved {
             model: self.model.clone(),
             learned: self.personas.iter().map(|p| p.learned).collect(),
             taught: self.taught.clone(),
+            affinity: self.affinity.clone(),
         };
-        std::fs::create_dir_all(d)?;
+        std::fs::create_dir_all(&d)?;
         store::atomic_write(&d.join(FILE_NAME), &store::encode(&saved))?;
+        self.dirty = false;
         Ok(true)
+    }
+
+    /// 바뀐 것이 있을 때만 저장한다(교실이 몇 걸음마다·앱을 닫을 때 부른다).
+    pub fn save_if_dirty(&mut self) -> std::io::Result<bool> {
+        if !self.dirty {
+            return Ok(false);
+        }
+        self.save()
+    }
+
+    /// 다음 저장 때 이번 변화(교감·친밀도)를 남기라고 표시만 한다.
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.dirty
     }
 
     pub fn taught(&self) -> &[Taught] {
@@ -302,8 +334,10 @@ impl Brain {
             slot.state = state as u16;
         } else {
             self.taught.push(Taught { text: needle, state: state as u16, robot: rb });
-            if self.taught.len() > 256 {
-                self.taught.remove(0);
+            // 넘치면 가장 오래된 것부터 정리한다(최근에 가르친 것을 지키기 위해).
+            if self.taught.len() > TAUGHT_LIMIT {
+                let extra = self.taught.len() - TAUGHT_LIMIT;
+                self.taught.drain(0..extra);
             }
         }
         let slot = self.mood_slot(robot);
@@ -314,13 +348,14 @@ impl Brain {
         self.hear(robot, text)
     }
 
-    /// 로봇 a 가 로봇 b 의 성격을 조금 닮는다.
+    /// 로봇 a 가 로봇 b 의 성격을 조금 닮는다. 바뀐 성격은 다음 저장에 남는다(교감도 기억된다).
     pub fn absorb(&mut self, a: usize, b: usize, rate: f32) {
         if a == b || a >= self.personas.len() || b >= self.personas.len() {
             return;
         }
         let other = self.personas[b].clone();
         self.personas[a].absorb(&other, rate);
+        self.dirty = true;
     }
 
     /// 기분과 가르침을 처음으로(가중치는 그대로)
@@ -427,6 +462,35 @@ mod tests {
         let before = b.personas[0].bias()[1];
         b.absorb(0, 1, 1.0);
         assert!(b.personas[0].bias()[1] > before);
+    }
+
+    #[test]
+    fn absorbing_alone_is_remembered_after_reload() {
+        let dir = std::env::temp_dir().join(format!("rllm-brain-absorb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut b = Brain::open(&dir);
+        b.teach(Some(2), "창밖에 눈이 와", 17 * 4 + 1); // 저장 지점 하나 만들기
+        let before = b.personas[0].bias()[1];
+        for _ in 0..4 {
+            b.absorb(0, 1, 0.5); // 가르치지 않고 교감만
+        }
+        assert!(b.has_unsaved_changes(), "교감은 저장 대기로 표시돼야 한다");
+        assert!(b.save_if_dirty().expect("저장"));
+        drop(b);
+        let again = Brain::open(&dir);
+        assert!(again.personas[0].bias()[1] > before + 0.05, "교감이 저장·복원돼야 한다");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn taught_memory_grows_past_256_and_forgets_oldest() {
+        let mut b = Brain::new_brain();
+        for i in 0..TAUGHT_LIMIT + 5 {
+            b.teach(None, &format!("가르친 문장 {i}"), i % STATE_COUNT);
+        }
+        assert_eq!(b.taught().len(), TAUGHT_LIMIT);
+        assert_eq!(b.taught()[0].text, "가르친 문장 5", "가장 오래된 것부터 정리");
+        assert_eq!(b.taught()[TAUGHT_LIMIT - 1].text, format!("가르친 문장 {}", TAUGHT_LIMIT + 4));
     }
 
     #[test]

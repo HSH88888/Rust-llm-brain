@@ -18,6 +18,8 @@ pub mod brain;
 pub mod classroom;
 pub mod corpus;
 pub mod corpus_extra;
+pub mod corpus_twist;
+pub mod corpus_wide;
 pub mod encoder;
 pub mod engram;
 pub mod eval;

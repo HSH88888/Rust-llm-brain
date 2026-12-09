@@ -104,9 +104,10 @@ pub struct Classroom {
     tick: u64,
     last_line: usize,
     last_mood: [usize; 5],
-    /// 친한 정도[i][j] — 교감·위로를 함께 할수록 쌓인다
-    pub affinity: Vec<Vec<f32>>,
 }
+
+/// 몇 걸음마다 바뀐 것을 저장할까(앱이 갑자기 꺼져도 교감·친밀도가 남게).
+const SAVE_EVERY: u64 = 8;
 
 /// 반 분위기 묶음: 0 밝음 · 1 가라앉음 · 2 들뜸 · 3 지침 · 4 어리둥절
 fn group_of(emotion: usize) -> usize {
@@ -139,7 +140,6 @@ impl Classroom {
     }
 
     fn with_brain(brain: Brain, seed: u64) -> Self {
-        let n = brain.personas.len();
         Classroom {
             brain,
             old: Brain::old_brain(),
@@ -147,8 +147,17 @@ impl Classroom {
             tick: 0,
             last_line: usize::MAX,
             last_mood: [15, 0, 0, 0, 0],
-            affinity: vec![vec![0.0; n]; n],
         }
+    }
+
+    /// 친한 정도[i][j] — 교감·위로를 함께 할수록 쌓인다(뇌가 들고, 저장 파일에 함께 담긴다).
+    pub fn affinity(&self) -> &[Vec<f32>] {
+        &self.brain.affinity
+    }
+
+    /// 바뀐 것(교감·친밀도·가르침)을 지금 저장한다. 앱을 닫을 때 부른다.
+    pub fn save(&mut self) -> std::io::Result<bool> {
+        self.brain.save_if_dirty()
     }
 
     pub fn student_count(&self) -> usize {
@@ -189,7 +198,7 @@ impl Classroom {
     /// 자유 시간 계획(학생마다 무엇을 할지). 지금 기분과 친한 정도를 본다.
     pub fn free_time(&mut self) -> Vec<Free> {
         let mood: Vec<usize> = (0..self.student_count()).map(|i| self.brain.mood_state(Some(i)) / VARIANT_COUNT).collect();
-        plan_free(&self.brain.personas, &mood, &self.affinity, &mut self.rng)
+        plan_free(&self.brain.personas, &mood, &self.brain.affinity, &mut self.rng)
     }
 
     /// 지켜보기: 대통령이 스스로 한마디 한다.
@@ -277,10 +286,17 @@ impl Classroom {
             for &a in &m {
                 for &b in &m {
                     if a != b {
-                        self.affinity[a][b] = (self.affinity[a][b] + w).min(10.0);
+                        let cell = &mut self.brain.affinity[a][b];
+                        *cell = (*cell + w).min(10.0);
+                        self.brain.mark_dirty();
                     }
                 }
             }
+        }
+
+        // 몇 걸음마다 한 번씩만 디스크에 쓴다(가르침은 그 자리에서 저장되고, 교감·친밀도는 여기서).
+        if self.tick % SAVE_EVERY == 0 {
+            let _ = self.brain.save_if_dirty();
         }
 
         let mut groups = [0usize; 5];
@@ -495,7 +511,7 @@ mod tests {
             assert!(j.contains("\"act\":") && j.contains("\"together\":["));
         }
         assert!(any_together > 0, "25번 중 한 번은 함께 하는 행동이 있어야 한다");
-        let total: f32 = c.affinity.iter().flatten().sum();
+        let total: f32 = c.affinity().iter().flatten().sum();
         assert!(total > 0.0);
         let plan = c.free_time();
         assert_eq!(plan.len(), 15);
@@ -541,6 +557,25 @@ mod tests {
             }
         }
         panic!("40번 안에 가르치는 장면이 없었다");
+    }
+
+    #[test]
+    fn friendships_survive_reopen() {
+        let dir = std::env::temp_dir().join(format!("rllm-brain-room-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut c = Classroom::open(&dir);
+        let mut guard = 0;
+        while c.affinity().iter().flatten().sum::<f32>() == 0.0 && guard < 40 {
+            c.step();
+            guard += 1;
+        }
+        assert!(c.affinity().iter().flatten().sum::<f32>() > 0.0, "함께 하는 행동으로 친밀도가 쌓여야 한다");
+        assert!(c.save().expect("저장"));
+        let before = c.affinity().to_vec();
+        drop(c);
+        let again = Classroom::open(&dir);
+        assert_eq!(again.affinity(), before.as_slice(), "친밀도가 다시 열어도 남아야 한다");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

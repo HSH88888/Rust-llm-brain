@@ -216,6 +216,12 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         web.evaluateJavascript("window.pauseClass && window.pauseClass()", null);
+        // 화면을 벗어날 때 그동안의 교감·친밀도를 저장한다(앱이 프로세스째 정리돼도 남게).
+        synchronized (lock) {
+            if (handle != 0) {
+                NativeBrain.nativeSave(handle);
+            }
+        }
     }
 
     @Override
